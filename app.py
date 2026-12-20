@@ -21,6 +21,7 @@ PASSWORD = "kmis"
 DATA_PATH = Path(__file__).resolve().parent / "data" / "reviews.csv"
 RETURN_PATTERN = r"\breturn(?:ed|ing|s)?\b"
 RATINGS = [1, 2, 3, 4, 5]
+DEPT_ORDER = ["Dresses", "Tops", "Bottoms", "Intimate", "Jackets", "Trend"]
 RATING_COLORS = ["#c0392b", "#e07a5f", "#f2cc8f", "#81b29a", "#2a6f5e"]
 NAVY = "#1f3550"
 RED = "#c8474f"
@@ -315,7 +316,10 @@ def train_bundle():
     terms = np.array(vec.get_feature_names_out())
     coef = combined.coef_[0]
     text_coef = coef[: len(terms)]
-    order = np.argsort(text_coef)
+    artifact = {"couldn", "didn", "doesn", "isn", "wasn", "weren", "wouldn", "shouldn", "won", "don", "aren", "hasn", "haven", "hadn", "mustn"}
+    keep = np.array([(t not in artifact) and ("'" not in t) for t in terms])
+    order = np.where(keep)[0]
+    order = order[np.argsort(text_coef[order])]
     risk_terms = pd.DataFrame({
         "키워드": terms[order[::-1][:14]],
         "계수": text_coef[order[::-1][:14]],
@@ -587,7 +591,7 @@ def tab_overview(df):
         st.dataframe(
             table,
             hide_index=True,
-            height=300,
+            height=250,
             column_config={
                 "리뷰수": st.column_config.NumberColumn("리뷰 수", format="%d"),
                 "평균별점": st.column_config.NumberColumn("평균 별점", format="%.2f"),
@@ -664,7 +668,7 @@ def tab_causes(df):
     order_theme = list(THEMES.keys())
     chart_heat = alt.Chart(heat).mark_rect(stroke="#ffffff", strokeWidth=1).encode(
         x=alt.X("테마:N", sort=order_theme, title=None, axis=alt.Axis(labelAngle=0)),
-        y=alt.Y("부서:N", sort="-x", title=None),
+        y=alt.Y("부서:N", sort=[d for d in DEPT_ORDER if d in heat["부서"].unique()], title=None),
         color=alt.Color(
             "배수:Q", title="배수",
             scale=alt.Scale(domain=[1.0, 2.2], range=["#e8eef5", "#8fb0cf", "#1f3550"]),
@@ -678,7 +682,7 @@ def tab_causes(df):
     )
     text_heat = alt.Chart(heat).mark_text(fontSize=12, fontWeight=600).encode(
         x=alt.X("테마:N", sort=order_theme),
-        y=alt.Y("부서:N", sort="-x"),
+        y=alt.Y("부서:N", sort=[d for d in DEPT_ORDER if d in heat["부서"].unique()]),
         text=alt.Text("배수:Q", format=".2f"),
         color=alt.condition(alt.datum["배수"] > 1.6, alt.value("#ffffff"), alt.value("#1f2937")),
     )
@@ -747,8 +751,9 @@ def tab_model(df, bundle):
         st.markdown('<div class="sec">위험도 10분위별 실제 비추천율 (%)</div>', unsafe_allow_html=True)
         lift = decile_lift(bundle)
         overall_rate = bundle["y_test"].mean() * 100
+        bin_order = lift["구간"].tolist()
         chart = alt.Chart(lift).mark_bar(cornerRadiusTopRight=4).encode(
-            x=alt.X("구간:N", title="예측 위험도 구간", axis=alt.Axis(labelAngle=-35, titlePadding=8)),
+            x=alt.X("구간:N", sort=bin_order, title="예측 위험도 구간", axis=alt.Axis(labelAngle=-35, titlePadding=8)),
             y=alt.Y("비추천율:Q", title=None, axis=alt.Axis(format="%")),
             color=alt.Color("비추천율:Q", scale=alt.Scale(range=["#d7e2ec", "#1f3550"]), legend=None),
             tooltip=["구간:N", alt.Tooltip("리뷰수:Q", format=","), alt.Tooltip("비추천율:Q", format=".1%")],
@@ -960,7 +965,7 @@ def tab_roi(df):
     st.markdown(
         '<div class="sec">상품 개선·조기 경보 ROI 시뮬레이터</div>'
         '<div class="note" style="margin-bottom:8px;">불만률(17.8%)과 불만 리뷰의 반품 언급률(21.4%)은 데이터에서 가져온 값이고, '
-        "객단가·처리 비용·운영비는 가정치입니다. 슬라이더를 바꾸면 손실 절감액과 투자수익률이 바로 다시 계산됩니다.</div>",
+        "반품 처리 손실·운영비·초기 구축비는 가정치입니다. 슬라이더를 바꾸면 손실 절감액과 투자수익률이 바로 다시 계산됩니다.</div>",
         unsafe_allow_html=True,
     )
     left, right = st.columns([1, 1.25])
@@ -993,19 +998,18 @@ def tab_roi(df):
         kpi(cols2[2], "개선 후 월 손실", won_short(res["new_loss"]), f"현재 {won_short(res['base_loss'])}")
 
         compare = pd.DataFrame([
-            {"구분": "현재", "항목": "반품 처리 손실", "금액": res["base_loss"]},
+            {"구분": "현재 월 손실", "항목": "반품 처리 손실", "금액": res["base_loss"]},
             {"구분": "개선 후", "항목": "남은 반품 손실", "금액": res["new_loss"]},
             {"구분": "개선 후", "항목": "월 운영 비용", "금액": monthly_cost},
-            {"구분": "개선 후", "항목": "절감액", "금액": max(res["monthly_saving"], 0)},
         ])
         chart = alt.Chart(compare).mark_bar(cornerRadiusTopRight=4).encode(
-            x=alt.X("구분:N", title=None, axis=alt.Axis(labelAngle=0)),
+            x=alt.X("구분:N", sort=["현재 월 손실", "개선 후"], title=None, axis=alt.Axis(labelAngle=0)),
             y=alt.Y("금액:Q", title=None, axis=alt.Axis(format="~s")),
             color=alt.Color(
                 "항목:N",
                 scale=alt.Scale(
-                    domain=["반품 처리 손실", "남은 반품 손실", "월 운영 비용", "절감액"],
-                    range=["#c8474f", "#e3a6a9", "#8fa3b8", "#2a7f8f"],
+                    domain=["반품 처리 손실", "남은 반품 손실", "월 운영 비용"],
+                    range=["#c8474f", "#e3a6a9", "#8fa3b8"],
                 ),
                 legend=alt.Legend(orient="top", title=None),
             ),
@@ -1024,19 +1028,19 @@ def tab_roi(df):
         s = simulate(orders, bad_rate, return_conv, cost, r1, r2, r3, monthly_cost, initial_cost)
         rows.append({
             "시나리오": name,
-            "월 절감액": s["monthly_saving"],
-            "연간 순이익": s["annual_net"],
+            "월 절감액 (원)": s["monthly_saving"],
+            "연간 순이익 (원)": s["annual_net"],
             "ROI (%)": s["roi"],
-            "회수 기간(개월)": s["payback"] if np.isfinite(s["payback"]) else np.nan,
+            "회수 기간 (개월)": s["payback"] if np.isfinite(s["payback"]) else np.nan,
         })
     scen = pd.DataFrame(rows)
     st.dataframe(
         scen, hide_index=True,
         column_config={
-            "월 절감액": st.column_config.NumberColumn(format="%,.0f"),
-            "연간 순이익": st.column_config.NumberColumn(format="%,.0f"),
+            "월 절감액 (원)": st.column_config.NumberColumn(format="%,.0f"),
+            "연간 순이익 (원)": st.column_config.NumberColumn(format="%,.0f"),
             "ROI (%)": st.column_config.NumberColumn(format="%.0f"),
-            "회수 기간(개월)": st.column_config.NumberColumn(format="%.1f"),
+            "회수 기간 (개월)": st.column_config.NumberColumn(format="%.1f"),
         },
     )
     st.markdown(
