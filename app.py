@@ -929,14 +929,19 @@ def tab_live(df, bundle):
 
         theme_hits = matched_themes(inp["text"])
         matched = {k: v for k, v in theme_hits.items() if v > 0}
-        if matched:
+        if prob < 0.40:
+            actions = (
+                '<div style="margin-top:10px;"><b>불만 유형 해당 없음</b><br>'
+                '<span class="note">위험도가 낮아 일반 리뷰로 분류합니다. 별도 대응은 생략합니다.</span></div>'
+            )
+        elif matched:
             top_theme = max(matched, key=matched.get)
             actions = (
                 f'<div style="margin-top:10px;"><b>감지된 불만 유형: {top_theme}</b><br>'
                 f'<span class="note">일치 키워드 {matched[top_theme]}개. 권장 대응: {THEME_ACTIONS[top_theme]}</span></div>'
             )
         else:
-            actions = '<div style="margin-top:10px;"><b>감지된 불만 유형 없음</b><br><span class="note">특정 테마 키워드가 잡히지 않았습니다. 일반 리뷰로 분류합니다.</span></div>'
+            actions = '<div style="margin-top:10px;"><b>감지된 불만 유형 없음</b><br><span class="note">특정 테마 키워드가 잡히지 않았습니다. 반품·교환 안내를 먼저 확인합니다.</span></div>'
         st.markdown(actions, unsafe_allow_html=True)
 
 
