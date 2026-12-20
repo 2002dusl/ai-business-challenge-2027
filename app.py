@@ -125,6 +125,8 @@ CSS = """
 .login-hero p { margin: 0; font-size: 0.88rem; opacity: 0.85; }
 .stTabs [data-baseweb="tab-list"] { gap: 4px; }
 .stTabs [data-baseweb="tab"] { font-weight: 600; padding-left: 14px; padding-right: 14px; }
+[data-testid="stToolbar"] { display: none; }
+[data-testid="stDecoration"] { display: none; }
 </style>
 """
 
@@ -203,14 +205,17 @@ def driver_keywords():
     for name, sub in targets:
         sub = sub[sub["text"].str.len() > 0]
         y = (sub["Recommended IND"] == 0).to_numpy()
-        min_df = 5 if len(sub) >= 500 else 3
-        vectorizer = CountVectorizer(stop_words="english", min_df=min_df)
+        vectorizer = CountVectorizer(stop_words="english", min_df=3)
         X = vectorizer.fit_transform(sub["text"].str.lower())
         terms = vectorizer.get_feature_names_out()
         c_bad = np.asarray(X[y].sum(axis=0)).ravel()
         c_good = np.asarray(X[~y].sum(axis=0)).ravel()
-        score = np.log(((c_bad + 0.5) / (y.sum() + 1.0)) / ((c_good + 0.5) / ((~y).sum() + 1.0)))
-        cand = np.where(c_bad + c_good >= 5)[0]
+        log_odds = np.log(((c_bad + 0.5) / (y.sum() + 1.0)) / ((c_good + 0.5) / ((~y).sum() + 1.0)))
+        total = c_bad + c_good
+        shrink = 20.0 if len(sub) >= 1000 else 8.0
+        score = log_odds * total / (total + shrink)
+        min_bad = 20 if len(sub) >= 6000 else (10 if len(sub) >= 1000 else 4)
+        cand = np.where(c_bad >= min_bad)[0]
         order = cand[np.argsort(-score[cand])][:10]
         for i in order:
             rows.append({
@@ -490,13 +495,13 @@ def tab_overview(df):
     st.markdown("")
     left, right = st.columns([1, 1.15])
     with left:
-        st.markdown('<div class="sec">별점 분포와 비추천 비율</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sec">별점 분포와 비추천 비율 (건)</div>', unsafe_allow_html=True)
         rating_df = df.copy()
         rating_df["구분"] = np.where(rating_df["label"] == 1, "비추천", "추천")
         grouped = rating_df.groupby(["Rating", "구분"]).size().reset_index(name="리뷰 수")
         chart = alt.Chart(grouped).mark_bar().encode(
             x=alt.X("Rating:O", title="별점", axis=alt.Axis(labelAngle=0, titlePadding=8)),
-            y=alt.Y("리뷰 수:Q", title="리뷰 수"),
+            y=alt.Y("리뷰 수:Q", title=None),
             color=alt.Color(
                 "구분:N",
                 scale=alt.Scale(domain=["추천", "비추천"], range=["#a9bfd4", RED]),
@@ -548,7 +553,7 @@ def tab_overview(df):
             리뷰수=("label", "size"), 비추천=("label", "sum"), 비추천률=("label", "mean")
         ).reset_index()
         cls = cls.sort_values("비추천", ascending=False).head(8)
-        cls["표시"] = cls.apply(lambda r: f"{int(r['비추천'])}건 ({r['비추천률'] * 100:.1f}%)", axis=1)
+        cls["표시"] = cls.apply(lambda r: f"{int(r['비추천']):,}건 ({r['비추천률'] * 100:.1f}%)", axis=1)
         cls["비추천률(%)"] = cls["비추천률"] * 100
         base = alt.Chart(cls).encode(
             y=alt.Y("Class Name:N", sort="-x", title=None, axis=alt.Axis(labelLimit=140)),
@@ -568,7 +573,7 @@ def tab_overview(df):
 
     with right2:
         st.markdown('<div class="sec">부서별 요약</div>', unsafe_allow_html=True)
-        table = df.groupby("Department Name").agg(
+        table = df[df["Department Name"] != "Unspecified"].groupby("Department Name").agg(
             리뷰수=("label", "size"),
             평균별점=("Rating", "mean"),
             비추천수=("label", "sum"),
@@ -644,7 +649,7 @@ def tab_causes(df):
         kw_sorted = sub_kw.sort_values("점수", ascending=True)
         chart_kw = alt.Chart(kw_sorted).mark_bar(color=RED, cornerRadiusTopRight=4, cornerRadiusBottomRight=4).encode(
             y=alt.Y("키워드:N", sort=None, title=None),
-            x=alt.X("점수:Q", title="불만 편향 점수 (로그 오즈)", axis=alt.Axis(titlePadding=8)),
+            x=alt.X("점수:Q", title="불만 편향 점수", axis=alt.Axis(titlePadding=8)),
             tooltip=[
                 alt.Tooltip("키워드:N"),
                 alt.Tooltip("불만 언급:Q", format=","),
@@ -739,12 +744,12 @@ def tab_model(df, bundle):
         )
 
     with right:
-        st.markdown('<div class="sec">위험도 10분위별 실제 비추천율</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sec">위험도 10분위별 실제 비추천율 (%)</div>', unsafe_allow_html=True)
         lift = decile_lift(bundle)
         overall_rate = bundle["y_test"].mean() * 100
         chart = alt.Chart(lift).mark_bar(cornerRadiusTopRight=4).encode(
             x=alt.X("구간:N", title="예측 위험도 구간", axis=alt.Axis(labelAngle=-35, titlePadding=8)),
-            y=alt.Y("비추천율:Q", title="실제 비추천율", axis=alt.Axis(format="%", titlePadding=8)),
+            y=alt.Y("비추천율:Q", title=None, axis=alt.Axis(format="%")),
             color=alt.Color("비추천율:Q", scale=alt.Scale(range=["#d7e2ec", "#1f3550"]), legend=None),
             tooltip=["구간:N", alt.Tooltip("리뷰수:Q", format=","), alt.Tooltip("비추천율:Q", format=".1%")],
         ).properties(height=250)
@@ -995,7 +1000,7 @@ def tab_roi(df):
         ])
         chart = alt.Chart(compare).mark_bar(cornerRadiusTopRight=4).encode(
             x=alt.X("구분:N", title=None, axis=alt.Axis(labelAngle=0)),
-            y=alt.Y("금액:Q", title="월 금액 (원)", axis=alt.Axis(format="~s", titlePadding=8)),
+            y=alt.Y("금액:Q", title=None, axis=alt.Axis(format="~s")),
             color=alt.Color(
                 "항목:N",
                 scale=alt.Scale(
