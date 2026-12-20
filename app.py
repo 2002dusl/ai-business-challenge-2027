@@ -768,31 +768,32 @@ def tab_model(df, bundle):
 
     st.markdown('<div class="sec">모델 비교 (기준값 0.5)</div>', unsafe_allow_html=True)
     mt = bundle["metrics"]
+
+    def fmt_ratio(v):
+        return "–" if v is None else f"{v * 100:.1f}%"
+
+    def fmt_score(v):
+        return "–" if v is None else f"{v:.3f}"
+
+    comp_rows = [
+        ("① 별점 2점 이하 규칙", None, None, mt["rule"]["precision"], mt["rule"]["recall"], mt["rule"]["f1"], mt["rule"]["flag_rate"]),
+        ("② 리뷰 텍스트만 (TF-IDF + 로지스틱)", mt["text"]["auc"], mt["text"]["ap"], mt["text"]["precision"], mt["text"]["recall"], mt["text"]["f1"], mt["text"]["flag_rate"]),
+        ("③ 별점·부서·연령만", mt["meta"]["auc"], mt["meta"]["ap"], mt["meta"]["precision"], mt["meta"]["recall"], mt["meta"]["f1"], mt["meta"]["flag_rate"]),
+        ("④ 통합 모델 (텍스트 + 별점·부서·연령)", mt["combined"]["auc"], mt["combined"]["ap"], mt["combined"]["precision"], mt["combined"]["recall"], mt["combined"]["f1"], mt["combined"]["flag_rate"]),
+    ]
     comp = pd.DataFrame([
-        {"모델": "① 별점 2점 이하 규칙", "ROC-AUC": np.nan, "PR-AUC": np.nan,
-         "정밀도": mt["rule"]["precision"] * 100, "재현율": mt["rule"]["recall"] * 100,
-         "F1": mt["rule"]["f1"], "플래그 비율": mt["rule"]["flag_rate"] * 100},
-        {"모델": "② 리뷰 텍스트만 (TF-IDF + 로지스틱)", "ROC-AUC": mt["text"]["auc"], "PR-AUC": mt["text"]["ap"],
-         "정밀도": mt["text"]["precision"] * 100, "재현율": mt["text"]["recall"] * 100,
-         "F1": mt["text"]["f1"], "플래그 비율": mt["text"]["flag_rate"] * 100},
-        {"모델": "③ 별점·부서·연령만", "ROC-AUC": mt["meta"]["auc"], "PR-AUC": mt["meta"]["ap"],
-         "정밀도": mt["meta"]["precision"] * 100, "재현율": mt["meta"]["recall"] * 100,
-         "F1": mt["meta"]["f1"], "플래그 비율": mt["meta"]["flag_rate"] * 100},
-        {"모델": "④ 통합 모델 (텍스트 + 별점·부서·연령)", "ROC-AUC": mt["combined"]["auc"], "PR-AUC": mt["combined"]["ap"],
-         "정밀도": mt["combined"]["precision"] * 100, "재현율": mt["combined"]["recall"] * 100,
-         "F1": mt["combined"]["f1"], "플래그 비율": mt["combined"]["flag_rate"] * 100},
+        {
+            "모델": name,
+            "ROC-AUC": fmt_score(auc),
+            "PR-AUC": fmt_score(ap),
+            "정밀도": fmt_ratio(prec),
+            "재현율": fmt_ratio(rec),
+            "F1": fmt_score(f1),
+            "플래그 비율": fmt_ratio(flag),
+        }
+        for name, auc, ap, prec, rec, f1, flag in comp_rows
     ])
-    st.dataframe(
-        comp, hide_index=True,
-        column_config={
-            "ROC-AUC": st.column_config.NumberColumn(format="%.3f"),
-            "PR-AUC": st.column_config.NumberColumn(format="%.3f"),
-            "정밀도": st.column_config.NumberColumn(format="%.1f"),
-            "재현율": st.column_config.NumberColumn(format="%.1f"),
-            "F1": st.column_config.NumberColumn(format="%.3f"),
-            "플래그 비율": st.column_config.NumberColumn(format="%.1f"),
-        },
-    )
+    st.dataframe(comp, hide_index=True, width="stretch")
 
     high = bundle["high"]
     not_rec = df["label"].sum()
