@@ -316,8 +316,8 @@ def train_bundle():
     terms = np.array(vec.get_feature_names_out())
     coef = combined.coef_[0]
     text_coef = coef[: len(terms)]
-    artifact = {"couldn", "didn", "doesn", "isn", "wasn", "weren", "wouldn", "shouldn", "won", "don", "aren", "hasn", "haven", "hadn", "mustn"}
-    keep = np.array([(t not in artifact) and ("'" not in t) for t in terms])
+    artifact = {"couldn", "didn", "doesn", "isn", "wasn", "weren", "wouldn", "shouldn", "won", "don", "aren", "hasn", "haven", "hadn", "mustn", "did", "just", "really", "very", "quite"}
+    keep = np.array([(" " not in t) and ("'" not in t) and (t not in artifact) for t in terms])
     order = np.where(keep)[0]
     order = order[np.argsort(text_coef[order])]
     risk_terms = pd.DataFrame({
