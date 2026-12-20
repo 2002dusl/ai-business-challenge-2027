@@ -888,6 +888,14 @@ def tab_live(df, bundle):
                 unsafe_allow_html=True,
             )
             return
+        current = {"text": text.strip(), "rating": rating, "department": department, "age": int(age)}
+        if current != st.session_state.get("live_input"):
+            st.markdown(
+                '<div class="note" style="background:#fff8e6; border:1px solid #f0dca8; border-radius:8px; '
+                'padding:9px 12px; margin-bottom:10px;">입력이 바뀌었습니다. <b>위험도 진단</b>을 눌러 다시 계산하세요. '
+                "아래 결과는 직전 입력 기준입니다.</div>",
+                unsafe_allow_html=True,
+            )
         prob = result["prob"]
         pct = prob * 100
         if prob >= 0.70:
